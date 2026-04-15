@@ -1,0 +1,16 @@
+{
+  "db_type": "firebase",
+  "host": "",
+  "port": 0,
+  "database_name": "",
+  "username": "",
+  "password": "",
+  "query_timeout": 3.0,
+  "test_query": "SELECT 1;",
+  "firebase_project_id": "birdntl-11a77",
+  "firebase_database_url": "https://birdntl-11a77-default-rtdb.firebaseio.com",
+  "firebase_database_url_primary": "https://birdntl-11a77-default-rtdb.firebaseio.com",
+  "firebase_database_url_secondary": "https://birdntl-11a77-default-rtdb.firebasedatabase.app",
+  "firebase_mode": "realtime",
+  "firebase_test_path": "/"
+}

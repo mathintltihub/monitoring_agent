@@ -1,0 +1,16 @@
+# Python env and caches
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Local secrets
+.env
+
+# OS/editor noise
+.DS_Store
+.vscode/
+
+# Runtime data logs
+backend/data/logs.json
+backend/data/alerts.json
