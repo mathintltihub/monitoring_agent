@@ -1,19 +1,35 @@
-# Monitoring Agent (Local-First MVP)
+# Monitoring Agent (Local-First)
 
-A deterministic, continuous Monitoring Agent built with FastAPI + HTML/CSS/JavaScript.
+A deterministic, continuously running infrastructure monitoring console built with FastAPI + HTML/CSS/JS.
 
-## 1) Architecture Summary
+It monitors:
+- system metrics (CPU, memory, disk, host reachability)
+- database/connectivity health (PostgreSQL, MySQL, SQLite, Firebase)
+- service/API health (optional endpoint checks)
+- alert lifecycle (create, dedupe, update, resolve)
 
-- `backend/main.py`: FastAPI app, lifecycle, and API endpoints.
-- `backend/services/monitor_engine.py`: continuous monitoring loop and one-cycle orchestration.
-- `backend/services/*`: metrics, database checks, service checks, alert lifecycle, reporting, and JSON persistence.
-- `backend/connectors/*`: pluggable DB connectors (`postgres`, `mysql`, `sqlite`, `firebase`).
-- `frontend/*`: monitoring dashboard with auto-refresh and manual run.
-- `tests/test_api.py`: API and alert behavior tests.
+No LLM is required for core monitoring logic.
 
-This MVP is deterministic and does not require an LLM for core logic.
+## Features
 
-## 2) Folder Structure
+- Continuous monitoring loop (`monitor_interval_seconds`)
+- Manual one-shot run (`POST /monitor/run-once`)
+- Rule-based warning/critical detection
+- Alert history + active alert list
+- Local JSON persistence for logs/alerts/config
+- Firebase Realtime DB dual-endpoint checks
+- Env-first secret handling (`.env` loaded automatically)
+- Dashboard auto-refresh + config form
+
+## Tech Stack
+
+- Backend: FastAPI
+- Frontend: HTML/CSS/JavaScript
+- Metrics: `psutil`
+- HTTP checks: `httpx`
+- Local persistence: JSON files in `backend/data/`
+
+## Project Structure
 
 ```text
 monitoring_agent/
@@ -27,11 +43,8 @@ monitoring_agent/
 │   ├── schemas.py
 │   ├── config.py
 │   ├── data/
-│   │   ├── logs.json
-│   │   ├── alerts.json
 │   │   └── monitor_config.json
 │   ├── services/
-│   │   ├── __init__.py
 │   │   ├── monitor_engine.py
 │   │   ├── alert_engine.py
 │   │   ├── metrics_collector.py
@@ -40,12 +53,12 @@ monitoring_agent/
 │   │   ├── reporter.py
 │   │   └── logger.py
 │   └── connectors/
-│       ├── __init__.py
 │       ├── firebase_connector.py
 │       ├── postgres_connector.py
 │       ├── mysql_connector.py
 │       └── sqlite_connector.py
 ├── tests/
+│   ├── conftest.py
 │   └── test_api.py
 ├── requirements.txt
 ├── package.json
@@ -53,7 +66,60 @@ monitoring_agent/
 └── README.md
 ```
 
-## 3) API Endpoints
+## Quick Start
+
+1. Create Python environment and install dependencies:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+2. Create environment file:
+
+```bash
+cp .env.example .env
+```
+
+3. Start app:
+
+```bash
+npm run dev
+```
+
+Open: `http://localhost:8000`
+
+Notes:
+- `npm run dev` auto-cleans stale listeners on port `8000` before startup.
+- `.env` is auto-loaded by backend at runtime (`python-dotenv`).
+
+## NPM Scripts
+
+- `npm run dev` -> activate `.venv` and run FastAPI with reload on `8000`
+- `npm run start` -> direct uvicorn start (no pre-clean)
+- `npm run test` -> run `pytest -q`
+
+## Environment Configuration
+
+Use `.env` (see `.env.example`).
+
+Important keys:
+- `MONITOR_INTERVAL_SECONDS`
+- `ENABLE_SYSTEM_METRICS`
+- `ENABLE_DB_MONITORING`
+- `ENABLE_API_MONITORING`
+- `API_HEALTH_TARGET`
+
+Firebase (current defaults target `birdntl-11a77`):
+- `FIREBASE_PROJECT_ID`
+- `FIREBASE_API_KEY` or `FIREBASE_API_KEYS`
+- `FIREBASE_MODE` (`realtime`/`firestore`/`auto`)
+- `FIREBASE_DATABASE_URL_PRIMARY`
+- `FIREBASE_DATABASE_URL_SECONDARY`
+- `FIREBASE_TEST_PATH`
+
+## API Endpoints
 
 - `GET /health`
 - `GET /system-status`
@@ -67,21 +133,9 @@ monitoring_agent/
 - `GET /config`
 - `POST /config/database`
 
-## 4) Setup Instructions
+## Database Monitoring Config Examples
 
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env
-uvicorn backend.main:app --reload --host 0.0.0.0 --port 8000
-```
-
-Open `http://localhost:8000`.
-
-## 5) Sample Configuration
-
-### SQLite demo config (works locally)
+### SQLite
 
 ```json
 {
@@ -92,20 +146,7 @@ Open `http://localhost:8000`.
 }
 ```
 
-### Firebase demo config (Firestore)
-
-```json
-{
-  "db_type": "firebase",
-  "firebase_mode": "firestore",
-  "firebase_project_id": "my-project-id",
-  "firebase_api_key": "AIza...",
-  "firebase_api_keys": "AIzaKey1,AIzaKey2",
-  "query_timeout": 3
-}
-```
-
-### Firebase demo config (Realtime DB)
+### Firebase Realtime (dual endpoint)
 
 ```json
 {
@@ -115,48 +156,94 @@ Open `http://localhost:8000`.
   "firebase_database_url_primary": "https://birdntl-11a77-default-rtdb.firebaseio.com",
   "firebase_database_url_secondary": "https://birdntl-11a77-default-rtdb.firebasedatabase.app",
   "firebase_test_path": "/",
-  "query_timeout": 3
+  "query_timeout": 3,
+  "firebase_api_key": "<set via .env or request payload>"
 }
 ```
 
-Set `FIREBASE_API_KEY` or `FIREBASE_API_KEYS` in `.env` (secrets are not stored in docs/samples).
-For `firebase_mode=realtime`, set both `firebase_database_url_primary` and `firebase_database_url_secondary`.
-
-### POST to `/config/database`
+### Update via API
 
 ```bash
 curl -X POST http://localhost:8000/config/database \
   -H "Content-Type: application/json" \
-  -d '{"db_type":"sqlite","database_name":":memory:","query_timeout":2,"test_query":"SELECT 1;"}'
+  -d '{
+    "db_type":"firebase",
+    "firebase_mode":"realtime",
+    "firebase_project_id":"birdntl-11a77",
+    "firebase_database_url_primary":"https://birdntl-11a77-default-rtdb.firebaseio.com",
+    "firebase_database_url_secondary":"https://birdntl-11a77-default-rtdb.firebasedatabase.app",
+    "firebase_test_path":"/",
+    "query_timeout":3
+  }'
 ```
 
-## 6) Testing Instructions
+## Alerting Behavior
+
+Severity states:
+- `info`
+- `warning`
+- `critical`
+
+Examples:
+- CPU high -> warning/critical by threshold
+- Database unreachable -> critical (`database_down`)
+- Partial Firebase endpoint/key failure -> warning (`database_partial_failure`)
+- Recovery -> active alerts are resolved with `resolved_at`
+
+## Secret Handling
+
+- Prefer secrets in `.env`.
+- Runtime config API returns redacted key values.
+- Secrets are not documented in README examples.
+- `.gitignore` excludes `.env` and `.venv`.
+
+## Testing
+
+Run:
 
 ```bash
+source .venv/bin/activate
 pytest -q
 ```
 
-Covers:
-- backend health
-- run-once monitoring
-- metrics endpoint
-- database missing config behavior
-- critical alert generation on DB failure
+Current suite covers:
+- health and metrics endpoints
+- one-cycle execution
+- missing config handling
+- critical alert generation
 - alert recovery behavior
-- Firebase config error detection
-- logging behavior
+- Firebase validation and partial failure scenarios
+- config redaction behavior
 
-## 7) Integration Readiness (Operations Agent)
+## Troubleshooting
 
-The alert model is intentionally structured for future hand-off:
+### 1) `ERROR: [Errno 48] Address already in use`
+Use:
 
-- `alert_type`, `severity`, `source`, `message`, timestamps, and lifecycle state (`is_active`, `resolved_at`).
-- Future bridge can map active critical alerts to ticket payloads for the Operations Agent.
+```bash
+npm run dev
+```
 
-## 8) Future Improvements
+`dev` script handles stale port cleanup automatically.
 
-1. Add notification channels (email, Slack, webhook) for critical alerts.
-2. Add service/process monitor plugins (systemd, Docker, Kubernetes).
-3. Add SLA policy rules and forecasted breach scoring.
-4. Add correlation engine across DB, API, and host signals.
-5. Add multi-target configuration UI with saved profiles.
+### 2) Firebase says API key missing
+- Ensure `.env` exists and contains `FIREBASE_API_KEY` or `FIREBASE_API_KEYS`.
+- Restart server after editing `.env`.
+
+### 3) Firebase Realtime returns `404` / DNS failures
+- Verify Realtime Database is enabled in Firebase console.
+- Copy exact Realtime DB URL from console.
+- Ensure primary/secondary URL values are correct.
+
+## Operations Agent Integration Readiness
+
+Alert objects are structured for downstream ticketing workflows:
+- `alert_type`
+- `severity`
+- `source`
+- `message`
+- `detected_at`
+- `is_active`
+- `resolved_at`
+
+This enables future bridge logic: Monitoring Agent -> Operations Agent ticket creation.
